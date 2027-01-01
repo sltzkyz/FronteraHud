@@ -1,0 +1,2807 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Frontera HUD">
+<meta name="theme-color" content="#12151c">
+<title>Frontera EV HUD</title>
+<style>
+  :root {
+    --bg-deep: #101218;
+    --bg-lcd: #151820;
+    --surface: #181c26;
+    --surface-2: #202533;
+    --surface-3: #282e40;
+    --border: #2c3345;
+    --border-strong: #414a63;
+    --text: #f4f5f9;
+    --text-dim: #a5acc0;
+    --text-muted: #6c738a;
+    --lime: #d8e34c;
+    --wing-1: #3b63c7;
+    --wing-2: #2d4ea3;
+    --wing-edge: #5a82e6;
+    --green-bot: #199131;
+    --green-top: #22bc40;
+    --cold: #3b82f6;
+    --cool: #2ec4b6;
+    --amber: #e59a24;
+    --red: #e04338;
+    --nav-h: 36px;
+    --col-w: clamp(164px, 25.5vw, 260px);
+    --track-w: clamp(60px, 9.6vw, 102px);
+    --center-w: clamp(190px, 26vw, 290px);
+    --wing-out: 14px;
+    --wing-in: 11px;
+    --horizon-y: 44%;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input, select, textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  button {
+    font-family: inherit;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--bg-deep);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, #171a22 0%, #14171f 58%, #101319 100%);
+    padding-top: var(--safe-t);
+    padding-bottom: var(--safe-b);
+    padding-left: var(--safe-l);
+    padding-right: var(--safe-r);
+    overflow: hidden;
+  }
+
+  .err-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 10px;
+    background: #3a1514;
+    border-bottom: 1px solid var(--red);
+    color: #ffd0cc;
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    z-index: 30;
+  }
+
+  .err-banner.show { display: flex; }
+  .err-banner button {
+    background: transparent;
+    border: 1px solid rgba(255, 208, 204, 0.45);
+    color: inherit;
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  .views {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .view {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: none;
+    overflow: hidden;
+  }
+
+  .view.active { display: flex; }
+
+  /* =========================================================
+     1. FRONTERA PURE PANEL MATTE LCD HUD
+     ========================================================= */
+  #view-hud {
+    flex-direction: column;
+    padding: 6px 8px 4px 8px;
+    background:
+      radial-gradient(ellipse 76% 42% at 50% var(--horizon-y), rgba(142, 140, 178, 0.16) 0%, rgba(21, 24, 32, 0) 72%),
+      linear-gradient(180deg, #181b24 0%, #14171f 60%, #11141b 100%);
+  }
+
+  .horizon-band {
+    position: absolute;
+    left: -12px;
+    right: -12px;
+    top: var(--horizon-y);
+    height: 30%;
+    background: linear-gradient(180deg,
+      rgba(170, 167, 204, 0.25) 0%,
+      rgba(130, 128, 164, 0.10) 30%,
+      rgba(90, 92, 122, 0.03) 68%,
+      rgba(20, 23, 31, 0) 100%);
+    border-top: 1px solid rgba(198, 196, 228, 0.24);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .cluster-row {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    overflow: visible;
+  }
+
+  /* Outer metallic silver-lavender columns */
+  .outer-col {
+    position: relative;
+    z-index: 2;
+    width: var(--col-w);
+    flex: 0 0 var(--col-w);
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-top: 4px;
+    padding-bottom: 2px;
+  }
+
+  .col-box {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: stretch;
+    position: relative;
+    border-radius: 0;
+  }
+
+  .col-left .col-box {
+    background: linear-gradient(to right,
+      #222530 0%,
+      #434758 34%,
+      #7f7e91 72%,
+      #b2afbe 100%);
+    border-right: 1px solid rgba(255, 255, 255, 0.24);
+    border-top: 1px solid rgba(218, 215, 234, 0.16);
+    border-bottom: 1px solid rgba(180, 178, 200, 0.12);
+  }
+
+  .col-right .col-box {
+    background: linear-gradient(to left,
+      #222530 0%,
+      #434758 34%,
+      #7f7e91 72%,
+      #b2afbe 100%);
+    border-left: 1px solid rgba(255, 255, 255, 0.24);
+    border-top: 1px solid rgba(218, 215, 234, 0.16);
+    border-bottom: 1px solid rgba(180, 178, 200, 0.12);
+  }
+
+  .col-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 8px 7px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
+    z-index: 2;
+  }
+
+  .col-left .col-meta { align-items: flex-start; }
+  .col-right .col-meta { align-items: flex-end; }
+
+  .scale-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    color: rgba(244, 245, 250, 0.92);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .col-left .scale-row { justify-content: flex-end; }
+  .col-right .scale-row { justify-content: flex-start; }
+
+  .scale-zero {
+    color: #ff6257;
+    font-weight: 800;
+    border-right: 2px solid #e2382c;
+    padding-right: 4px;
+    height: 13px;
+    display: inline-flex;
+    align-items: flex-end;
+  }
+
+  .scale-hot {
+    color: #ff8a80;
+    font-weight: 800;
+    border-left: 2px solid #e2382c;
+    padding-left: 4px;
+    height: 13px;
+    display: inline-flex;
+    align-items: flex-start;
+  }
+
+  .scale-cold {
+    color: #93c5fd;
+    font-weight: 800;
+    border-left: 2px solid #3b82f6;
+    padding-left: 4px;
+    height: 13px;
+    display: inline-flex;
+    align-items: flex-end;
+  }
+
+  .meta-mid {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .col-left .meta-mid { align-items: flex-start; }
+  .col-right .meta-mid { align-items: flex-end; text-align: right; }
+
+  .big-gauge-val {
+    font-size: clamp(20px, 2.9vw, 30px);
+    font-weight: 800;
+    line-height: 0.98;
+    letter-spacing: -0.6px;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .big-gauge-val span {
+    font-size: 0.58em;
+    font-weight: 700;
+    margin-left: 1px;
+    color: #e6e8f0;
+  }
+
+  .sub-gauge-val {
+    font-size: clamp(13px, 1.8vw, 19px);
+    font-weight: 700;
+    color: #f2f3f8;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .sub-gauge-val span {
+    font-size: 0.68em;
+    font-weight: 600;
+    color: #d8dbe6;
+    margin-left: 2px;
+  }
+
+  .zone-lbl {
+    font-size: clamp(10.5px, 1.35vw, 13.5px);
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    line-height: 1;
+    white-space: nowrap;
+    color: #d8dbe6;
+  }
+
+  .zone-lbl.cold { color: #7bb8ff; }
+  .zone-lbl.cool { color: #5eead4; }
+  .zone-lbl.ideal { color: #5ce075; }
+  .zone-lbl.warm { color: #f6c46a; }
+  .zone-lbl.hot { color: #ff7b72; }
+
+  .icon-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .col-right .icon-row { flex-direction: row-reverse; }
+
+  .hud-icon {
+    fill: #ffffff;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+    flex-shrink: 0;
+  }
+
+  .mid-tick-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    color: rgba(240, 241, 248, 0.9);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Portrait-only header/footer wrappers hidden in landscape */
+  .pt-only { display: none; }
+
+  /* Embedded vertical tracks */
+  .v-track {
+    width: var(--track-w);
+    flex: 0 0 var(--track-w);
+    position: relative;
+    background: rgba(16, 19, 26, 0.72);
+    border-radius: 0;
+  }
+
+  .bat-track {
+    border-left: 1px solid rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+  }
+
+  .temp-track {
+    border-right: 1px solid rgba(255, 255, 255, 0.22);
+    overflow: visible;
+  }
+
+  .track-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  /* Battery fill */
+  .bat-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 100%;
+    transform-origin: bottom center;
+    transform: scaleY(0);
+    will-change: transform;
+    background: linear-gradient(to top, var(--green-bot) 0%, var(--green-top) 100%);
+  }
+
+  .bat-fill.low {
+    background: linear-gradient(to top, #d92d20 0%, #e87224 55%, #f6d55c 100%);
+  }
+
+  .t-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: rgba(16, 19, 26, 0.62);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .t-line.strong { height: 1.5px; background: rgba(16, 19, 26, 0.85); }
+  .t-line.warn { height: 1.5px; background: rgba(226, 56, 44, 0.88); z-index: 3; }
+  .t-line.light { background: rgba(255, 255, 255, 0.16); }
+
+  /* Temperature fill (-10..55 C -> 65 C span) */
+  .temp-bg-ghost {
+    position: absolute;
+    inset: 0;
+    opacity: 0.18;
+    background: linear-gradient(to top,
+      #2563eb 0%,
+      #3b82f6 30.8%,
+      #2ec4b6 38.5%,
+      #22bc40 53.8%,
+      #22bc40 69.2%,
+      #e59a24 84.6%,
+      #e04338 100%);
+  }
+
+  .temp-grad {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top,
+      #2563eb 0%,
+      #3b82f6 30.8%,
+      #2ec4b6 38.5%,
+      #22bc40 53.8%,
+      #22bc40 69.2%,
+      #e59a24 84.6%,
+      #e04338 100%);
+    clip-path: inset(100% 0 0 0);
+    will-change: clip-path;
+  }
+
+  .temp-needle {
+    position: absolute;
+    left: -5px;
+    right: -10px;
+    top: 0;
+    height: 3px;
+    background: #ffffff;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    z-index: 5;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .temp-needle.show { opacity: 1; }
+
+  /* Decorative Opel Pure Panel blue wings */
+  .wing-group {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 0;
+    min-width: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    padding-top: 4px;
+  }
+
+  .wing-bar { flex-shrink: 0; border-radius: 0; }
+
+  .wing-bar.outer {
+    width: var(--wing-out);
+    height: 54%;
+    background: linear-gradient(180deg, #436cd4 0%, var(--wing-1) 50%, var(--wing-2) 100%);
+    border-top: 1px solid var(--wing-edge);
+    border-bottom: 1px solid rgba(40, 68, 148, 0.8);
+  }
+
+  .wing-bar.inner {
+    width: var(--wing-in);
+    height: 40%;
+    background: linear-gradient(180deg, #3558b5 0%, #2b4a9c 50%, #223c82 100%);
+    border-top: 1px solid rgba(90, 128, 224, 0.7);
+    border-bottom: 1px solid rgba(30, 52, 118, 0.8);
+  }
+
+  /* Center island */
+  .center-island {
+    width: var(--center-w);
+    flex: 0 0 var(--center-w);
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+    position: relative;
+    z-index: 2;
+  }
+
+  .speed-zone {
+    height: var(--horizon-y);
+    flex: 0 0 var(--horizon-y);
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 0 6px 0;
+    position: relative;
+  }
+
+  .source-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+
+  .source-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #555c70;
+    flex-shrink: 0;
+  }
+
+  .source-dot.obd { background: var(--green-top); }
+  .source-dot.demo { background: var(--amber); }
+  .source-dot.busy { background: var(--cold); }
+
+  .hz-txt {
+    color: #6fe085;
+    font-variant-numeric: tabular-nums;
+    display: none;
+  }
+
+  .hz-txt.show { display: inline; }
+
+  .speed-row {
+    margin-top: auto;
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    position: relative;
+    line-height: 0.86;
+  }
+
+  .speed-val {
+    font-size: clamp(46px, min(10.6vw, 22vh), 104px);
+    font-size: clamp(46px, min(10.6vw, 22dvh), 104px);
+    font-weight: 700;
+    letter-spacing: -2.8px;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    line-height: 0.86;
+  }
+
+  .speed-unit {
+    position: absolute;
+    left: calc(100% + 5px);
+    bottom: 4px;
+    font-size: clamp(11px, 1.4vw, 15px);
+    font-weight: 600;
+    color: #d6d9e6;
+    white-space: nowrap;
+  }
+
+  .ready-lbl {
+    margin-top: 4px;
+    margin-bottom: auto;
+    font-size: clamp(10.5px, 1.45vw, 14px);
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+
+  .ready-lbl.obd { color: var(--lime); }
+  .ready-lbl.demo { color: var(--amber); }
+
+  .trip-zone {
+    flex: 1 1 auto;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-top: 8px;
+    padding-bottom: 2px;
+    min-height: 0;
+  }
+
+  .trip-layout {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .trip-switcher {
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .trip-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid #4d6299;
+    background: transparent;
+    color: #7c90c4;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .trip-btn.active {
+    border-color: #6ea0ff;
+    background: rgba(74, 130, 240, 0.22);
+    color: #ffffff;
+  }
+
+  .cons-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-left: 14px;
+  }
+
+  .cons-val {
+    font-size: clamp(24px, min(4.8vw, 11.5vh), 48px);
+    font-size: clamp(24px, min(4.8vw, 11.5dvh), 48px);
+    font-weight: 700;
+    line-height: 0.94;
+    letter-spacing: -0.9px;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cons-unit {
+    font-size: clamp(9.5px, 1.2vw, 12px);
+    font-weight: 600;
+    color: #c2c6d6;
+    letter-spacing: 0.3px;
+    margin-top: 2px;
+  }
+
+  .trip-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 7px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .trip-stat {
+    font-size: clamp(12.5px, 1.7vw, 17px);
+    font-weight: 700;
+    color: #f0f2f8;
+  }
+
+  .trip-stat span {
+    font-size: 0.7em;
+    font-weight: 600;
+    color: #aeb4c7;
+    margin-left: 2px;
+  }
+
+  .trip-reset-btn {
+    margin-top: 6px;
+    background: transparent;
+    border: 1px solid rgba(130, 140, 170, 0.32);
+    color: #939ab2;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 10px;
+    letter-spacing: 0.4px;
+  }
+
+  .trip-reset-btn.confirm {
+    border-color: var(--red);
+    background: rgba(224, 67, 56, 0.22);
+    color: #ffb8b3;
+  }
+
+  /* Bottom corner readout strip inside HUD */
+  .corner-strip {
+    position: relative;
+    z-index: 3;
+    flex: 0 0 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+  }
+
+  .corner-left {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: clamp(11.5px, 1.45vw, 14px);
+    font-weight: 700;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .corner-left strong { color: var(--text); font-weight: 700; }
+  .corner-left .sep { color: var(--text-muted); }
+
+  .corner-right {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .curr-mini {
+    font-size: clamp(11.5px, 1.4vw, 13.5px);
+    font-weight: 700;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pwr-readout {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: clamp(15px, 2.1vw, 22px);
+    font-weight: 800;
+    color: #f4f6fb;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.2px;
+  }
+
+  .pwr-readout.regen { color: #66aaff; }
+  .pwr-readout.high { color: #f6b347; }
+  .pwr-readout.max { color: #ff6c61; }
+  .pwr-readout span {
+    font-size: 0.65em;
+    font-weight: 700;
+    margin-left: 2px;
+    opacity: 0.88;
+  }
+
+  /* =========================================================
+     BOTTOM NAVIGATION (MINIMAL MATTE TEXT BAR)
+     ========================================================= */
+  .bottom-nav {
+    flex: 0 0 var(--nav-h);
+    height: var(--nav-h);
+    background: #0d0f15;
+    border-top: 1px solid #222736;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    gap: 6px;
+    z-index: 20;
+  }
+
+  .bottom-nav.hidden { display: none; }
+
+  .nav-reveal {
+    position: absolute;
+    bottom: 0;
+    left: 22%;
+    right: 22%;
+    height: 20px;
+    z-index: 25;
+    display: none;
+    cursor: pointer;
+  }
+
+  .nav-reveal.active { display: block; }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+  }
+
+  .nav-links::-webkit-scrollbar { display: none; }
+
+  .nav-link {
+    background: transparent;
+    border: none;
+    color: #7c8399;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    padding: 6px 7px;
+    white-space: nowrap;
+  }
+
+  .nav-link.active { color: #ffffff; }
+  .nav-link.demo-on { color: #f6c46a; }
+  .nav-sep { color: #313749; font-size: 10px; pointer-events: none; }
+
+  .nav-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .btn-conn-mini {
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--green-top);
+    background: rgba(34, 188, 64, 0.14);
+    color: #b7f5c3;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+  }
+
+  .btn-conn-mini.connected {
+    border-color: var(--red);
+    background: rgba(224, 67, 56, 0.18);
+    color: #ffb8b3;
+  }
+
+  .btn-conn-mini:disabled { opacity: 0.5; cursor: default; }
+
+  .icon-btn {
+    background: transparent;
+    border: none;
+    color: #7c8399;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 13px;
+  }
+
+  .icon-btn.on { color: var(--lime); }
+  .icon-btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* =========================================================
+     SECONDARY VIEWS (SÜRÜŞ, AYARLAR)
+     ========================================================= */
+  .sub-view {
+    flex-direction: column;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px 20px 14px;
+    gap: 12px;
+    background: #12151d;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: #e4e7f2;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .badge {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    background: var(--surface-3);
+    color: var(--text-dim);
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+  }
+
+  .badge.ok { background: #16361e; color: #5ce075; }
+  .badge.warn { background: #3b2d12; color: #f5b942; }
+  .badge.err { background: #3b1715; color: #ff7a70; }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 8px;
+  }
+
+  .stat-box {
+    background: #13161f;
+    border: 1px solid var(--border);
+    padding: 8px;
+  }
+
+  .stat-k {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  .stat-v {
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-v span {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-weight: 600;
+    margin-left: 2px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: #eef0f7;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 7px 12px;
+  }
+
+  .btn.primary { background: #1b6e2c; border-color: var(--green-top); color: #fff; }
+  .btn.danger { background: #611d19; border-color: var(--red); color: #ffd4d1; }
+  .btn.blue { background: #1d468c; border-color: #4683eb; color: #fff; }
+  .btn.sm { font-size: 10.5px; padding: 4px 8px; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+
+  .seg {
+    display: flex;
+    border: 1px solid var(--border-strong);
+  }
+
+  .seg button {
+    flex: 1 1 0;
+    background: #141822;
+    border: none;
+    border-right: 1px solid var(--border-strong);
+    color: #9ba2b8;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 8px;
+    white-space: nowrap;
+  }
+
+  .seg button:last-child { border-right: none; }
+  .seg button.active { background: var(--wing-1); color: #fff; }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .field label {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  .field input, .field select {
+    background: #10131a;
+    border: 1px solid var(--border-strong);
+    color: #f0f2f8;
+    font-size: 12px;
+    padding: 5px 7px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    width: 100%;
+  }
+
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: #d7dbe8;
+    cursor: pointer;
+  }
+
+  .check-row input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--green-top);
+    margin: 0;
+  }
+
+  .note {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-dim);
+    background: #13161f;
+    border-left: 2px solid var(--border-strong);
+    padding: 6px 8px;
+  }
+
+  .note.warn { border-left-color: var(--amber); color: #ead09b; }
+  .note code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); font-size: 10.5px; }
+
+  .pid-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .pid-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .pid-table th, .pid-table td { border: 1px solid var(--border); padding: 4px 5px; text-align: left; }
+  .pid-table th { background: #13161f; color: var(--text-dim); font-size: 9.5px; text-transform: uppercase; }
+  .pid-table input[type="text"] {
+    background: #0e1117;
+    border: 1px solid var(--border-strong);
+    color: #f2f4fa;
+    font-size: 11px;
+    padding: 3px 5px;
+    width: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .pid-live { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #8af09c; white-space: nowrap; }
+  .pid-live.err { color: #ff8a80; }
+
+  .term-log {
+    height: 130px;
+    overflow-y: auto;
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.38;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .t-tx { color: #67b0ff; }
+  .t-rx { color: #7be890; }
+  .t-err { color: #ff7b72; }
+  .t-sys { color: #9ea5b8; }
+
+  /* =========================================================
+     PORTRAIT RESPONSIVE (iPhone vertical — HUGE & UNCRAMPED)
+     ========================================================= */
+  @media (orientation: portrait) {
+    :root { --horizon-y: 44%; }
+    #view-hud { padding: 10px 8px 4px 8px; }
+    .wing-group { display: none; }
+
+    .cluster-row { gap: 6px; }
+
+    .outer-col {
+      width: clamp(82px, 24vw, 114px);
+      flex: 0 0 clamp(82px, 24vw, 114px);
+      padding-top: 20px;
+      padding-bottom: 14px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .col-meta { display: none; }
+    .pt-only {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      width: 100%;
+      line-height: 1.05;
+    }
+
+    .pt-val {
+      font-size: clamp(20px, 6vw, 28px);
+      font-weight: 800;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.6px;
+      white-space: nowrap;
+    }
+
+    .pt-val span { font-size: 0.56em; font-weight: 700; color: #d8dbe6; margin-left: 1px; }
+
+    .pt-sub {
+      font-size: clamp(11px, 3.2vw, 14px);
+      font-weight: 700;
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+
+    .col-box {
+      width: 100%;
+      justify-content: center;
+      padding: 0 12px;
+    }
+
+    .col-left .col-box {
+      background: linear-gradient(to right, #1f222d 0%, #5c5e70 50%, #9b99aa 100%);
+    }
+
+    .col-right .col-box {
+      background: linear-gradient(to left, #1f222d 0%, #5c5e70 50%, #9b99aa 100%);
+    }
+
+    .v-track {
+      width: 100%;
+      flex: 1 1 auto;
+    }
+
+    .temp-needle { left: -6px; right: -6px; }
+
+    .center-island {
+      width: auto;
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    .speed-val { font-size: clamp(58px, min(18.5vw, 16vh), 96px); letter-spacing: -3px; }
+    .speed-unit { position: static; margin-left: 4px; font-size: 12px; }
+    .cons-val { font-size: clamp(30px, min(9.5vw, 7vh), 48px); }
+    .cons-block { padding-left: 0; }
+
+    .trip-layout { flex-direction: column; gap: 8px; }
+    .trip-switcher {
+      position: static;
+      transform: none;
+      flex-direction: row;
+      gap: 10px;
+      margin-bottom: 2px;
+    }
+
+    .trip-sub-row { gap: 8px; }
+    .trip-stat { font-size: 13px; }
+    .corner-left { font-size: 11px; gap: 6px; }
+    .curr-mini { display: none; }
+    .pwr-readout { font-size: 16px; }
+  }
+
+  /* Compact landscape (mobile browsers & iPhone Safari with address bar) */
+  @media (orientation: landscape) and (max-height: 430px) {
+    :root { --nav-h: 32px; --horizon-y: 45%; }
+    #view-hud { padding: 4px 8px 2px 8px; }
+    .outer-col { padding-top: 2px; padding-bottom: 2px; }
+    .trip-zone { padding-top: 4px; }
+    .trip-sub-row { margin-top: 4px; }
+    .trip-reset-btn { margin-top: 4px; }
+    .corner-strip { flex: 0 0 22px; }
+  }
+
+  @media (orientation: landscape) and (max-height: 330px) {
+    :root { --nav-h: 28px; --horizon-y: 46%; }
+    .source-pill { font-size: 8.5px; }
+    .ready-lbl { margin-top: 2px; font-size: 10px; }
+    .trip-sub-row { margin-top: 2px; }
+    .trip-reset-btn { margin-top: 2px; padding: 1px 8px; }
+  }
+
+  /* Narrow landscape phones */
+  @media (orientation: landscape) and (max-width: 680px) {
+    :root {
+      --col-w: 148px;
+      --track-w: 46px;
+      --center-w: 176px;
+      --wing-out: 8px;
+      --wing-in: 6px;
+    }
+    .big-gauge-val { font-size: 18px; }
+    .sub-gauge-val { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="err-banner" id="err-banner">
+    <span id="err-text"></span>
+    <button id="btn-err-close">Kapat</button>
+  </div>
+
+  <main class="views">
+
+    <!-- ==================== 1. HUD PANEL ==================== -->
+    <section class="view active" id="view-hud" aria-label="Frontera EV HUD">
+      <div class="cluster-row">
+        <div class="horizon-band"></div>
+
+        <!-- LEFT: BATTERY SoC -->
+        <div class="outer-col col-left">
+          <div class="pt-only">
+            <div class="pt-val" id="pt-soc">--.-<span>%</span></div>
+            <div class="pt-sub">PİL</div>
+          </div>
+
+          <div class="col-box">
+            <div class="col-meta">
+              <div class="scale-row"><span>1</span></div>
+              <div class="meta-mid">
+                <div class="big-gauge-val" id="ui-soc">--.-<span>%</span></div>
+                <div class="icon-row">
+                  <svg class="hud-icon" width="22" height="14" viewBox="0 0 32 20" aria-hidden="true">
+                    <rect x="2" y="4" width="19" height="12" rx="1.5"/>
+                    <rect x="21" y="7.5" width="2.5" height="5"/>
+                    <polygon points="10.5,6.2 7.5,10.8 11,10.8 9.8,14 14.5,9.2 11,9.2" fill="#181c24"/>
+                    <path d="M24 10h3.5a2 2 0 0 0 2-2V5.5" stroke="#fff" stroke-width="1.7" fill="none"/>
+                    <rect x="27.8" y="2.8" width="3.2" height="3" fill="#fff"/>
+                  </svg>
+                  <span class="mid-tick-lbl">1/2</span>
+                </div>
+                <div class="sub-gauge-val" id="ui-range">---<span>km</span></div>
+              </div>
+              <div class="scale-row"><span class="scale-zero">0</span></div>
+            </div>
+
+            <div class="v-track bat-track" id="bat-track">
+              <div class="bat-fill" id="bat-fill"></div>
+              <div class="t-line" style="bottom:75%;"></div>
+              <div class="t-line strong" style="bottom:50%;"></div>
+              <div class="t-line" style="bottom:25%;"></div>
+              <div class="t-line warn" style="bottom:20%;"></div>
+            </div>
+          </div>
+
+          <div class="pt-only">
+            <div class="pt-sub" id="pt-range" style="color:#f0f2f8;font-size:13px;">--- km</div>
+          </div>
+        </div>
+
+        <!-- LEFT BLUE WINGS -->
+        <div class="wing-group" aria-hidden="true">
+          <div class="wing-bar outer"></div>
+          <div class="wing-bar inner"></div>
+        </div>
+
+        <!-- CENTER: SPEED + READY + TRIP CONSUMPTION -->
+        <div class="center-island">
+          <div class="speed-zone">
+            <div class="source-pill">
+              <span class="source-dot" id="ui-dot"></span>
+              <span id="ui-src">HAZIR</span>
+              <span class="hz-txt" id="ui-hz">0.0 Hz</span>
+            </div>
+            <div class="speed-row">
+              <div class="speed-val" id="ui-speed">0</div>
+              <div class="speed-unit">km/h</div>
+            </div>
+            <div class="ready-lbl" id="ui-ready">BEKLİYOR</div>
+          </div>
+
+          <div class="trip-zone">
+            <div class="trip-layout">
+              <div class="trip-switcher">
+                <button class="trip-btn active" id="btn-t1" title="Trip 1">1</button>
+                <button class="trip-btn" id="btn-t2" title="Trip 2">2</button>
+              </div>
+              <div class="cons-block">
+                <div class="cons-val" id="ui-cons">--.-</div>
+                <div class="cons-unit">kWh/100km</div>
+                <div class="trip-sub-row">
+                  <div class="trip-stat" id="ui-dist">0.0<span>km</span></div>
+                  <div class="trip-stat" id="ui-avgspd">0<span>km/h</span></div>
+                </div>
+                <button class="trip-reset-btn" id="btn-reset">Sıfırla</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT BLUE WINGS -->
+        <div class="wing-group" aria-hidden="true">
+          <div class="wing-bar inner"></div>
+          <div class="wing-bar outer"></div>
+        </div>
+
+        <!-- RIGHT: BATTERY TEMPERATURE BAR -->
+        <div class="outer-col col-right">
+          <div class="pt-only">
+            <div class="pt-val" id="pt-temp">--.-<span>°C</span></div>
+            <div class="pt-sub">ISI</div>
+          </div>
+
+          <div class="col-box">
+            <div class="v-track temp-track" id="temp-track">
+              <div class="track-clip">
+                <div class="temp-bg-ghost"></div>
+                <div class="temp-grad" id="temp-grad"></div>
+                <!-- Ticks for -10..55 C (span 65): 45C=84.6%, 35C=69.2%, 25C=53.8%, 10C=30.8%, 0C=15.4% -->
+                <div class="t-line warn" style="bottom:84.6%;"></div>
+                <div class="t-line light" style="bottom:69.2%;"></div>
+                <div class="t-line strong" style="bottom:53.8%;"></div>
+                <div class="t-line light" style="bottom:30.8%;"></div>
+                <div class="t-line light" style="bottom:15.4%;"></div>
+              </div>
+              <div class="temp-needle" id="temp-needle"></div>
+            </div>
+
+            <div class="col-meta">
+              <div class="scale-row"><span class="scale-hot">55°</span></div>
+              <div class="meta-mid">
+                <div class="big-gauge-val" id="ui-temp">--.-<span>°C</span></div>
+                <div class="icon-row">
+                  <svg class="hud-icon" width="13" height="19" viewBox="0 0 12 18" aria-hidden="true">
+                    <path d="M6 1a2 2 0 0 0-2 2v7.27a3.2 3.2 0 1 0 4 0V3a2 2 0 0 0-2-2zm0 1.5a.55.55 0 0 1 .55.55v8.05l.28.2a1.75 1.75 0 1 1-1.66 0l.28-.2V3.05A.55.55 0 0 1 6 2.5z"/>
+                    <circle cx="6" cy="12.8" r="1.1"/>
+                  </svg>
+                  <span class="mid-tick-lbl">25°</span>
+                </div>
+                <div class="zone-lbl" id="ui-temp-zone">BATARYA</div>
+              </div>
+              <div class="scale-row"><span class="scale-cold">-10°</span></div>
+            </div>
+          </div>
+
+          <div class="pt-only">
+            <div class="pt-sub zone-lbl" id="pt-temp-zone" style="font-size:11.5px;">BATARYA</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- BOTTOM CORNER STRIP: HV/12V LEFT, POWER/REGEN RIGHT -->
+      <div class="corner-strip">
+        <div class="corner-left">
+          <span>HV <strong id="ui-volt">---.- V</strong></span>
+          <span class="sep">·</span>
+          <span>12V <strong id="ui-v12">--.- V</strong></span>
+        </div>
+        <div class="corner-right">
+          <span class="curr-mini" id="ui-curr">--.- A</span>
+          <button class="pwr-readout" id="ui-pwr" title="kW / HP değiştir">0.0<span>kW</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. SÜRÜŞ ==================== -->
+    <section class="view sub-view" id="view-trip" aria-label="Sürüş Verileri">
+      <div class="card">
+        <div class="card-title">
+          <span>Yol Bilgisayarı</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="st-bucket">OBD</span>
+            <div class="seg" style="width:128px;">
+              <button class="active" id="st-t1">Trip 1</button>
+              <button id="st-t2">Trip 2</button>
+            </div>
+          </div>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box"><div class="stat-k">Mesafe</div><div class="stat-v" id="st-dist">0.00<span>km</span></div></div>
+          <div class="stat-box"><div class="stat-k">Ort. Tüketim</div><div class="stat-v" id="st-cons">--.-<span>kWh/100</span></div></div>
+          <div class="stat-box"><div class="stat-k">Harcanan</div><div class="stat-v" id="st-used">0.00<span>kWh</span></div></div>
+          <div class="stat-box"><div class="stat-k">Rejen Kazanım</div><div class="stat-v" id="st-regen" style="color:#66aaff;">+0.00<span>kWh</span></div></div>
+          <div class="stat-box"><div class="stat-k">Net Enerji</div><div class="stat-v" id="st-net">0.00<span>kWh</span></div></div>
+          <div class="stat-box"><div class="stat-k">Ort. Hız</div><div class="stat-v" id="st-avgspd">0<span>km/h</span></div></div>
+          <div class="stat-box"><div class="stat-k">Maks. Hız</div><div class="stat-v" id="st-maxspd">0<span>km/h</span></div></div>
+          <div class="stat-box"><div class="stat-k">Pik Güç</div><div class="stat-v" id="st-maxkw">0.0<span>kW</span></div></div>
+          <div class="stat-box"><div class="stat-k">Pik Rejen</div><div class="stat-v" id="st-maxchg" style="color:#66aaff;">0.0<span>kW</span></div></div>
+          <div class="stat-box"><div class="stat-k">Süre</div><div class="stat-v" id="st-dur">00:00</div></div>
+        </div>
+        <div class="row">
+          <button class="btn danger sm" id="btn-st-reset">Seçili Trip'i Sıfırla</button>
+          <span style="font-size:10.5px;color:var(--text-muted);">OBD ve Demo kayıtları ayrı tutulur.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Menzil &amp; Batarya Ayarları</span></div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Net Batarya Kapasitesi (kWh)</label>
+            <input type="number" id="cfg-cap" step="0.1" min="10" max="150" value="43.8">
+          </div>
+          <div class="field">
+            <label>Baz Tüketim (kWh/100km)</label>
+            <input type="number" id="cfg-base" step="0.5" min="8" max="45" value="16.5">
+          </div>
+          <div class="field">
+            <label>Karışım Mesafesi (km)</label>
+            <input type="number" id="cfg-blend" step="0.5" min="0.5" max="20" value="3.0">
+          </div>
+          <div class="field">
+            <label>Rejen Tavanı (kW)</label>
+            <input type="number" id="cfg-regen-max" step="0.1" min="5" max="80" value="17.8">
+          </div>
+        </div>
+        <div class="note">Menzil tahmini ilk 3 km boyunca baz tüketimden canlı ortalamaya yumuşak geçiş yapar. Batarya sıcaklık barı <code>-10°C</code> ile <code>55°C</code> arasını gösterir (<code>15–35°C</code> ideal yeşil bölge).</div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. AYARLAR ==================== -->
+    <section class="view sub-view" id="view-cfg" aria-label="OBD2 ve Ayarlar">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">
+            <span>OBD2 (Vgate iCar Pro 2S / BLE)</span>
+            <span class="badge" id="obd-badge">BAĞLI DEĞİL</span>
+          </div>
+          <div class="note warn" id="ble-warn" style="display:none;">
+            Bu tarayıcıda <code>navigator.bluetooth</code> bulunamadı. iPhone'da <b>Bluefy</b> tarayıcısını veya Safari için <b>WebBLE / Beacio</b> eklentisini kullanın.
+          </div>
+          <div class="row">
+            <button class="btn primary" id="btn-obd-conn" style="flex:1;">IOS-Vlink Bağlan</button>
+            <button class="btn danger" id="btn-obd-disc" disabled>Kes</button>
+          </div>
+          <div class="stat-grid" style="grid-template-columns:repeat(3,1fr);">
+            <div class="stat-box"><div class="stat-k">Yenileme</div><div class="stat-v" id="obd-hz">0.0<span>Hz</span></div></div>
+            <div class="stat-box"><div class="stat-k">Gecikme</div><div class="stat-v" id="obd-lat">--<span>ms</span></div></div>
+            <div class="stat-box"><div class="stat-k">ECU</div><div class="stat-v" id="obd-ecu" style="font-size:13px;">---</div></div>
+          </div>
+          <div class="note">Servis: <code>e7810a71</code> · Stabil zamanlama: <code>ATSP6 / ATAT1 / ATST32</code>. Bağlanmadan önce Car Scanner'ı tamamen kapatın.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Okuma &amp; Birim Ayarları</span></div>
+          <div class="field">
+            <label>Güç Hesaplama</label>
+            <div class="seg">
+              <button class="active" id="pm-va">Voltaj × Akım / 1000</button>
+              <button id="pm-kw">Doğrudan kW PID</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Sağ Alt Güç Birimi</label>
+            <div class="seg">
+              <button class="active" id="pu-kw">kW</button>
+              <button id="pu-hp">HP</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Akım PID Hızlı Seçim (6A2/682)</label>
+            <div class="seg">
+              <button class="active" id="cp-552">22D552 (S16/10)</button>
+              <button id="cp-570">22D570 (S16/32)</button>
+            </div>
+          </div>
+          <label class="check-row"><input type="checkbox" id="chk-vcache" checked> Voltajı seyrek oku (1.5 sn)</label>
+          <label class="check-row"><input type="checkbox" id="chk-inv"> Akım / Rejen yönünü ters çevir (+/-)</label>
+          <div class="row">
+            <div class="field" style="flex:1;">
+              <label>Yavaş Veri (SoC / Isı / 12V)</label>
+              <select id="sel-slow">
+                <option value="5">5 sn</option>
+                <option value="8" selected>8 sn</option>
+                <option value="15">15 sn</option>
+              </select>
+            </div>
+            <div class="field" style="flex:1;">
+              <label>CAN Protokolü</label>
+              <select id="sel-proto">
+                <option value="6" selected>ATSP6 (500k 11b)</option>
+                <option value="0">ATSP0 (Otomatik)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>UDS PID Adresleri (Frontera EV / CC21)</span>
+          <div class="row" style="gap:6px;">
+            <button class="btn sm blue" id="btn-pid-save">Kaydet</button>
+            <button class="btn sm danger" id="btn-pid-reset">Varsayılan</button>
+          </div>
+        </div>
+        <div class="note">Güvenli ayrıştırıcı (<code>eval()</code> yok). Zincirli işlemler (<code>U16(A,B)/100*1.04</code>, <code>U16(A,B)/96</code>) desteklenir.</div>
+        <div class="pid-wrap">
+          <table class="pid-table">
+            <thead>
+              <tr>
+                <th>Açık</th>
+                <th>Sensör</th>
+                <th>Hdr</th>
+                <th>Rx</th>
+                <th>PID</th>
+                <th>Formül</th>
+                <th>Canlı</th>
+              </tr>
+            </thead>
+            <tbody id="pid-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Salt-Okunur AT / UDS Terminali</span>
+          <button class="btn sm" id="btn-term-clr">Temizle</button>
+        </div>
+        <div class="term-log" id="term-log"></div>
+        <div class="row" style="flex-wrap:nowrap;">
+          <input type="text" id="term-in" placeholder="Örn: ATRV, ATI, 22D4D4" style="flex:1;background:#0e1117;border:1px solid var(--border-strong);color:#fff;padding:6px 8px;font-family:monospace;font-size:12px;">
+          <button class="btn primary sm" id="btn-term-send">Gönder</button>
+        </div>
+        <div class="note">Yazma / silme / reset komutları (<code>04, 11, 14, 27, 28, 2E, 2F, 31, 3D, 85</code>) engellenir.</div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MINIMAL BOTTOM NAV -->
+  <nav class="bottom-nav" id="bottom-nav">
+    <div class="nav-links">
+      <button class="nav-link active" id="nav-hud">PANEL</button>
+      <span class="nav-sep">|</span>
+      <button class="nav-link" id="nav-trip">SÜRÜŞ</button>
+      <span class="nav-sep">|</span>
+      <button class="nav-link" id="nav-cfg">AYARLAR</button>
+      <span class="nav-sep">|</span>
+      <button class="nav-link" id="btn-demo">DEMO</button>
+    </div>
+    <div class="nav-tools">
+      <button class="btn-conn-mini" id="btn-conn-mini">BAĞLAN</button>
+      <button class="icon-btn" id="btn-wake" title="Ekranı Açık Tut" aria-label="Ekranı Açık Tut">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-full" title="Tam Ekran" aria-label="Tam Ekran">
+        <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-hide" title="Menüyü Gizle" aria-label="Menüyü Gizle">▾</button>
+    </div>
+  </nav>
+  <div class="nav-reveal" id="nav-reveal" title="Menüyü Göster"></div>
+
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     CONSTANTS & VERIFIED FRONTERA EV (CC21) PID ADDRESSES
+     ========================================================= */
+  const STORAGE_KEY = 'frontera_ev_hud_v1';
+  const MAX_KW = 83.0;
+  const KW_TO_HP = 1.35962;
+  const TEMP_MIN = -10.0;
+  const TEMP_MAX = 55.0;
+
+  const DEFAULT_PIDS = {
+    speed: { label: 'Hız (km/h)',     enabled: true,  hdr: '6B4', rx: '694', pid: '22D422', formula: 'U16(A,B)/100' },
+    volt:  { label: 'HV Voltaj (V)',  enabled: true,  hdr: '6A2', rx: '682', pid: '22D523', formula: 'U16(A,B)/32' },
+    curr:  { label: 'HV Akım (A)',    enabled: true,  hdr: '6A2', rx: '682', pid: '22D552', formula: 'S16(A,B)/10' },
+    power: { label: 'Güç (kW)',       enabled: false, hdr: '',    rx: '',    pid: '',       formula: 'S16(A,B)/10' },
+    soc:   { label: 'Pil SoC (%)',    enabled: true,  hdr: '6B4', rx: '694', pid: '22D50C', formula: 'U16(A,B)/10' },
+    temp:  { label: 'Batarya Isı °C', enabled: true,  hdr: '6B4', rx: '694', pid: '22D4D4', formula: 'U16(A,B)*0.5-40' }
+  };
+
+  const KNOWN_SERVICES = [
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+    '0000fff0-0000-1000-8000-00805f9b34fb',
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    '0000ffe0-0000-1000-8000-00805f9b34fb'
+  ];
+
+  const BLOCKED_PREFIXES = ['04', '11', '14', '27', '28', '2E', '2F', '31', '3D', '85'];
+
+  const $ = (id) => document.getElementById(id);
+  const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function showErr(msg) {
+    const b = $('err-banner');
+    const t = $('err-text');
+    if (t) t.textContent = String(msg).slice(0, 180);
+    if (b) b.classList.add('show');
+    logTerm('t-err', 'HATA: ' + msg);
+  }
+
+  window.addEventListener('error', (e) => showErr(e.message || 'Betik hatası'));
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason;
+    showErr((r && r.message) ? r.message : String(r || 'İşlem hatası'));
+  });
+
+  function formatDur(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const p = (n) => (n < 10 ? '0' + n : '' + n);
+    return h > 0 ? `${h}:${p(m)}:${p(r)}` : `${p(m)}:${p(r)}`;
+  }
+
+  /* =========================================================
+     STATE & STORAGE
+     ========================================================= */
+  function emptyTrip() {
+    return { distKm: 0, usedKwh: 0, regenKwh: 0, maxSpd: 0, maxKw: 0, maxChg: 0, durSec: 0 };
+  }
+
+  function defaultState() {
+    return {
+      activeTrip: 1,
+      cfg: {
+        capKwh: 43.8,
+        baseCons: 16.5,
+        blendKm: 3.0,
+        regenMaxKw: 17.8,
+        pwrMode: 'va',
+        pwrUnit: 'kw',
+        vCache: true,
+        invertCurr: false,
+        slowSec: 8,
+        canProto: '6'
+      },
+      pids: JSON.parse(JSON.stringify(DEFAULT_PIDS)),
+      trips: {
+        obd:  { 1: emptyTrip(), 2: emptyTrip() },
+        demo: { 1: emptyTrip(), 2: emptyTrip() }
+      }
+    };
+  }
+
+  function loadState() {
+    const def = defaultState();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return def;
+      const p = JSON.parse(raw);
+      if (p && (p.activeTrip === 1 || p.activeTrip === 2)) def.activeTrip = p.activeTrip;
+      if (p && p.cfg) Object.assign(def.cfg, p.cfg);
+      if (p && p.pids) {
+        for (const k of Object.keys(DEFAULT_PIDS)) {
+          if (p.pids[k] && typeof p.pids[k] === 'object') {
+            def.pids[k] = Object.assign({}, DEFAULT_PIDS[k], p.pids[k]);
+          }
+        }
+      }
+      if (p && p.trips) {
+        for (const b of ['obd', 'demo']) {
+          if (p.trips[b]) {
+            if (p.trips[b][1]) def.trips[b][1] = Object.assign(emptyTrip(), p.trips[b][1]);
+            if (p.trips[b][2]) def.trips[b][2] = Object.assign(emptyTrip(), p.trips[b][2]);
+          }
+        }
+      }
+    } catch (e) {}
+    return def;
+  }
+
+  let saveTimer = null;
+  function saveState() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }, 500);
+  }
+
+  const state = loadState();
+
+  const rt = {
+    source: 'idle',
+    speed: 0,
+    volt: null,
+    curr: null,
+    kw: 0,
+    soc: null,
+    temp: null,
+    v12: null,
+    lastVoltMs: 0,
+    hz: 0,
+    latMs: 0,
+    liveText: {},
+    liveErr: {},
+    lastSaveMs: 0,
+    resetUntil: 0,
+    stResetUntil: 0,
+    demoT: 0
+  };
+
+  const getBucketKey = () => (rt.source === 'demo' ? 'demo' : 'obd');
+  const getTrip = () => state.trips[getBucketKey()][state.activeTrip];
+
+  function computeRange(soc, trip) {
+    if (soc == null || !Number.isFinite(soc)) return null;
+    const cap = clamp(Number(state.cfg.capKwh) || 43.8, 10, 150);
+    const base = clamp(Number(state.cfg.baseCons) || 16.5, 8, 45);
+    const blend = clamp(Number(state.cfg.blendKm) || 3.0, 0.5, 20);
+    let cons = base;
+    if (trip && trip.distKm > 0.05) {
+      const net = trip.usedKwh - trip.regenKwh;
+      const live = clamp((net / trip.distKm) * 100, 7, 65);
+      const w = clamp(trip.distKm / blend, 0, 1);
+      cons = base * (1 - w) + live * w;
+    }
+    return Math.round(((cap * clamp(soc, 0, 100)) / 100 / cons) * 100);
+  }
+
+  function tempZoneInfo(t) {
+    if (t == null || !Number.isFinite(t)) return { text: 'BATARYA', cls: '' };
+    if (t < 10) return { text: 'SOĞUK', cls: 'cold' };
+    if (t < 15) return { text: 'SERİN', cls: 'cool' };
+    if (t <= 35) return { text: 'İDEAL', cls: 'ideal' };
+    if (t <= 45) return { text: 'ILIK', cls: 'warm' };
+    return { text: 'SICAK', cls: 'hot' };
+  }
+
+  /* =========================================================
+     SAFE FORMULA PARSER (NO eval / NO new Function)
+     ========================================================= */
+  function evalFormula(expr, bytes) {
+    if (!expr || typeof expr !== 'string') return NaN;
+    const vars = {
+      A: bytes[0] ?? 0, B: bytes[1] ?? 0, C: bytes[2] ?? 0, D: bytes[3] ?? 0,
+      E: bytes[4] ?? 0, F: bytes[5] ?? 0, G: bytes[6] ?? 0, H: bytes[7] ?? 0
+    };
+    const tokens = [];
+    const s = expr.trim();
+    let i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      if (/[0-9.]/.test(ch)) {
+        let num = '', dots = 0;
+        while (i < s.length && /[0-9.]/.test(s[i])) {
+          if (s[i] === '.') dots++;
+          num += s[i++];
+        }
+        if (dots > 1 || num === '.') return NaN;
+        tokens.push({ t: 'num', v: parseFloat(num) });
+        continue;
+      }
+      if (/[A-Za-z_]/.test(ch)) {
+        let id = '';
+        while (i < s.length && /[A-Za-z0-9_]/.test(s[i])) id += s[i++];
+        tokens.push({ t: 'id', v: id.toUpperCase() });
+        continue;
+      }
+      if ('+-*/(),'.includes(ch)) {
+        tokens.push({ t: 'op', v: ch });
+        i++;
+        continue;
+      }
+      return NaN;
+    }
+    if (!tokens.length) return NaN;
+
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const next = () => tokens[pos++];
+
+    function parseExpr() {
+      let left = parseTerm();
+      while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+        const op = next().v;
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    }
+
+    function parseTerm() {
+      let left = parseUnary();
+      while (peek() && peek().t === 'op' && (peek().v === '*' || peek().v === '/')) {
+        const op = next().v;
+        const right = parseUnary();
+        left = op === '*' ? left * right : (right === 0 ? NaN : left / right);
+      }
+      return left;
+    }
+
+    function parseUnary() {
+      if (peek() && peek().t === 'op' && peek().v === '-') { next(); return -parseUnary(); }
+      if (peek() && peek().t === 'op' && peek().v === '+') { next(); return parseUnary(); }
+      return parsePrimary();
+    }
+
+    function parsePrimary() {
+      const tok = next();
+      if (!tok) return NaN;
+      if (tok.t === 'num') return tok.v;
+      if (tok.t === 'op' && tok.v === '(') {
+        const val = parseExpr();
+        if (!peek() || peek().v !== ')') return NaN;
+        next();
+        return val;
+      }
+      if (tok.t === 'id') {
+        if (peek() && peek().t === 'op' && peek().v === '(') {
+          next();
+          const args = [];
+          if (peek() && peek().v !== ')') {
+            args.push(parseExpr());
+            while (peek() && peek().v === ',') { next(); args.push(parseExpr()); }
+          }
+          if (!peek() || peek().v !== ')') return NaN;
+          next();
+          return callFn(tok.v, args);
+        }
+        return Object.prototype.hasOwnProperty.call(vars, tok.v) ? vars[tok.v] : NaN;
+      }
+      return NaN;
+    }
+
+    function callFn(name, a) {
+      if (a.some((x) => !Number.isFinite(x))) return NaN;
+      const b = (idx) => (Number(a[idx]) || 0) & 0xff;
+      switch (name) {
+        case 'U8':  return a.length >= 1 ? b(0) : NaN;
+        case 'S8':  return a.length >= 1 ? (b(0) >= 128 ? b(0) - 256 : b(0)) : NaN;
+        case 'U16': return a.length >= 2 ? ((b(0) << 8) | b(1)) : NaN;
+        case 'S16': {
+          if (a.length < 2) return NaN;
+          const v = (b(0) << 8) | b(1);
+          return v >= 32768 ? v - 65536 : v;
+        }
+        case 'U24': return a.length >= 3 ? ((b(0) << 16) | (b(1) << 8) | b(2)) : NaN;
+        case 'U32': return a.length >= 4 ? (((b(0) << 24) >>> 0) + ((b(1) << 16) | (b(2) << 8) | b(3))) : NaN;
+        case 'ABS': return a.length >= 1 ? Math.abs(a[0]) : NaN;
+        case 'MIN': return a.length >= 1 ? Math.min(...a) : NaN;
+        case 'MAX': return a.length >= 1 ? Math.max(...a) : NaN;
+        default: return NaN;
+      }
+    }
+
+    const res = parseExpr();
+    return (pos === tokens.length && Number.isFinite(res)) ? res : NaN;
+  }
+
+  /* =========================================================
+     TERMINAL & READ-ONLY GUARD
+     ========================================================= */
+  function isBlocked(cmd) {
+    const clean = (cmd || '').replace(/\s+/g, '').toUpperCase();
+    if (!clean) return true;
+    if (clean.startsWith('AT')) return false;
+    return BLOCKED_PREFIXES.some((p) => clean.startsWith(p));
+  }
+
+  function logTerm(cls, text) {
+    const el = $('term-log');
+    if (!el) return;
+    const div = document.createElement('div');
+    div.className = cls;
+    div.textContent = `[${new Date().toTimeString().slice(0, 8)}] ${text}`;
+    el.appendChild(div);
+    while (el.childElementCount > 150) el.removeChild(el.firstChild);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  /* =========================================================
+     OBD2 BLE ENGINE (STABLE, HEADER/RX CACHED)
+     ========================================================= */
+  const obd = {
+    device: null,
+    txChar: null,
+    rxChar: null,
+    connected: false,
+    polling: false,
+    buf: '',
+    pending: null,
+    lastHdr: null,
+    lastRx: null,
+    lastSlowMs: 0,
+    pollTimes: [],
+    latAvg: 0,
+    dec: new TextDecoder(),
+    enc: new TextEncoder(),
+
+    setBusy(flag, label) {
+      const bm = $('btn-conn-mini');
+      const bc = $('btn-obd-conn');
+      const badge = $('obd-badge');
+      const dot = $('ui-dot');
+      const src = $('ui-src');
+      if (bm) bm.disabled = flag;
+      if (bc) bc.disabled = flag;
+      if (flag) {
+        if (badge) { badge.className = 'badge warn'; badge.textContent = label || 'BAĞLANIYOR'; }
+        if (dot) dot.className = 'source-dot busy';
+        if (src) src.textContent = label || 'BAĞLANIYOR';
+      } else {
+        if (dot) dot.classList.remove('busy');
+      }
+    },
+
+    async connect() {
+      if (!navigator.bluetooth) {
+        const w = $('ble-warn');
+        if (w) w.style.display = 'block';
+        showErr('Web Bluetooth yok (iPhone için Bluefy / WebBLE kullanın).');
+        switchView('cfg');
+        return;
+      }
+      if (rt.source === 'demo') setDemo(false);
+      this.setBusy(true, 'ARANIYOR');
+
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: KNOWN_SERVICES
+        });
+        this.device = device;
+        device.addEventListener('gattserverdisconnected', () => this.onDisc());
+        logTerm('t-sys', `Cihaz: ${device.name || 'Bilinmeyen BLE'}`);
+        this.setBusy(true, 'BAĞLANIYOR');
+
+        const server = await device.gatt.connect();
+        let tx = null, rx = null;
+        for (const uuid of KNOWN_SERVICES) {
+          try {
+            const svc = await server.getPrimaryService(uuid);
+            const chars = await svc.getCharacteristics();
+            for (const c of chars) {
+              if (!rx && (c.properties.notify || c.properties.indicate)) rx = c;
+              if (!tx && (c.properties.writeWithoutResponse || c.properties.write)) tx = c;
+            }
+            if (tx && rx) {
+              logTerm('t-sys', `Servis: ${uuid.slice(0, 8)}`);
+              break;
+            }
+          } catch (e) {}
+        }
+
+        if (!tx || !rx) throw new Error('Uygun OBD2 GATT karakteristiği bulunamadı.');
+
+        this.txChar = tx;
+        this.rxChar = rx;
+        this.buf = '';
+        this.rxChar.addEventListener('characteristicvaluechanged', (ev) => this.onNotify(ev));
+        await this.rxChar.startNotifications();
+
+        this.connected = true;
+        this.lastHdr = null;
+        this.lastRx = null;
+        this.lastSlowMs = 0;
+        this.pollTimes = [];
+        this.latAvg = 0;
+
+        await this.initElm();
+
+        rt.source = 'obd';
+        this.setBusy(false);
+        const name = (device.name || 'OBD2').slice(0, 14);
+        const bm = $('btn-conn-mini');
+        const badge = $('obd-badge');
+        const bc = $('btn-obd-conn');
+        const bd = $('btn-obd-disc');
+        if (bm) { bm.textContent = 'KES'; bm.classList.add('connected'); bm.disabled = false; }
+        if (badge) { badge.className = 'badge ok'; badge.textContent = 'BAĞLI · ' + name; }
+        if (bc) bc.disabled = true;
+        if (bd) bd.disabled = false;
+        logTerm('t-sys', 'ELM327 hazır. Stabil okuma başladı.');
+        this.loop();
+      } catch (err) {
+        logTerm('t-err', err.message || String(err));
+        this.disconnect();
+      }
+    },
+
+    async initElm() {
+      const proto = state.cfg.canProto === '0' ? 'ATSP0' : 'ATSP6';
+      const cmds = ['ATZ', 'ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAL', 'ATCAF1', proto, 'ATAT1', 'ATST32'];
+      for (const c of cmds) {
+        try {
+          const r = await this.send(c, c === 'ATZ' ? 1800 : 650, true);
+          logTerm('t-rx', `${c} → ${r}`);
+        } catch (e) {
+          logTerm('t-err', `${c} zaman aşımı`);
+        }
+      }
+    },
+
+    onNotify(ev) {
+      try {
+        this.buf += this.dec.decode(ev.target.value);
+        const idx = this.buf.indexOf('>');
+        if (idx !== -1 && this.pending) {
+          const resp = this.buf.slice(0, idx).replace(/[\r\n]/g, ' ').trim();
+          this.buf = this.buf.slice(idx + 1);
+          const p = this.pending;
+          this.pending = null;
+          clearTimeout(p.timer);
+          p.resolve(resp);
+        }
+      } catch (e) {}
+    },
+
+    send(cmd, timeoutMs = 650, logTx = false) {
+      return new Promise(async (resolve, reject) => {
+        if (!this.connected || !this.txChar) return reject(new Error('Bağlı değil'));
+        if (this.pending) {
+          clearTimeout(this.pending.timer);
+          this.pending.reject(new Error('İptal'));
+          this.pending = null;
+        }
+        const clean = cmd.replace(/\s+/g, '').toUpperCase();
+        if (logTx) logTerm('t-tx', clean);
+        const timer = setTimeout(() => {
+          if (this.pending) {
+            this.pending = null;
+            this.buf = '';
+            reject(new Error('Zaman aşımı'));
+          }
+        }, timeoutMs);
+        this.pending = { resolve, reject, timer };
+        try {
+          const data = this.enc.encode(clean + '\r');
+          if (this.txChar.properties.writeWithoutResponse) {
+            await this.txChar.writeValueWithoutResponse(data);
+          } else {
+            await this.txChar.writeValue(data);
+          }
+        } catch (e) {
+          clearTimeout(timer);
+          this.pending = null;
+          reject(e);
+        }
+      });
+    },
+
+    parseResp(resp, pidHex) {
+      const clean = (resp || '').replace(/\s+/g, '').toUpperCase();
+      if (!clean) return { err: 'BOŞ' };
+      if (clean.includes('NODATA')) return { err: 'NO DATA' };
+      if (clean.includes('STOPPED')) return { err: 'STOPPED' };
+      if (clean.includes('UNABLE') || clean.includes('ERROR') || clean.includes('?')) return { err: 'HATA' };
+
+      const modeHex = pidHex.slice(0, 2);
+      const mode = parseInt(modeHex, 16);
+      if (Number.isNaN(mode)) return { err: 'PID?' };
+
+      const stripped = clean.replace(/[0-9A-F]:/g, '');
+      const nrcIdx = stripped.indexOf('7F' + modeHex);
+      if (nrcIdx !== -1 && stripped.length >= nrcIdx + 6) {
+        return { err: stripped.slice(nrcIdx, nrcIdx + 6) };
+      }
+
+      const posMode = (mode + 0x40).toString(16).toUpperCase().padStart(2, '0');
+      const marker = posMode + pidHex.slice(2);
+      const idx = stripped.indexOf(marker);
+      if (idx === -1) return { err: 'NO DATA' };
+
+      const payload = stripped.slice(idx + marker.length);
+      if (payload.length < 2) return { err: 'NO DATA' };
+      const bytes = [];
+      for (let i = 0; i + 1 < payload.length; i += 2) {
+        const b = parseInt(payload.slice(i, i + 2), 16);
+        if (Number.isNaN(b)) break;
+        bytes.push(b);
+      }
+      return bytes.length ? { bytes } : { err: 'NO DATA' };
+    },
+
+    async switchEcu(hdrRaw, rxRaw) {
+      const hdr = (hdrRaw || '').replace(/\s+/g, '').toUpperCase() || '7DF';
+      const rx = (rxRaw || '').replace(/\s+/g, '').toUpperCase();
+      if (hdr !== this.lastHdr) {
+        await this.send('ATSH' + hdr, 400);
+        this.lastHdr = hdr;
+      }
+      if (rx !== this.lastRx) {
+        if (rx) await this.send('ATCRA' + rx, 400);
+        else await this.send('ATAR', 400);
+        this.lastRx = rx;
+      }
+      const el = $('obd-ecu');
+      if (el) el.textContent = rx ? `${hdr}/${rx}` : hdr;
+    },
+
+    async queryPid(key, def) {
+      if (!def || !def.enabled || !def.pid) return false;
+      const pid = def.pid.replace(/\s+/g, '').toUpperCase();
+      if (isBlocked(pid)) return false;
+
+      await this.switchEcu(def.hdr, def.rx);
+      const t0 = performance.now();
+      const resp = await this.send(pid, 650);
+      const dt = performance.now() - t0;
+      this.latAvg = this.latAvg ? this.latAvg * 0.8 + dt * 0.2 : dt;
+
+      const parsed = this.parseResp(resp, pid);
+      if (!parsed.bytes) {
+        rt.liveText[key] = parsed.err;
+        rt.liveErr[key] = true;
+        return false;
+      }
+
+      const val = evalFormula(def.formula, parsed.bytes);
+      if (!Number.isFinite(val)) {
+        rt.liveText[key] = 'FORMÜL?';
+        rt.liveErr[key] = true;
+        return false;
+      }
+
+      rt.liveErr[key] = false;
+      this.applyValue(key, val);
+      return true;
+    },
+
+    applyValue(key, val) {
+      const sign = state.cfg.invertCurr ? -1 : 1;
+      const rMax = clamp(Number(state.cfg.regenMaxKw) || 17.8, 5, 80);
+      if (key === 'speed') {
+        rt.speed = clamp(val, 0, 220);
+        rt.liveText[key] = val.toFixed(1) + ' km/h';
+      } else if (key === 'volt') {
+        rt.volt = val;
+        rt.lastVoltMs = Date.now();
+        rt.liveText[key] = val.toFixed(1) + ' V';
+      } else if (key === 'curr') {
+        rt.curr = val * sign;
+        rt.liveText[key] = rt.curr.toFixed(1) + ' A';
+        if (state.cfg.pwrMode === 'va' && rt.volt != null) {
+          rt.kw = clamp((rt.volt * rt.curr) / 1000, -rMax * 1.15, MAX_KW * 1.15);
+        }
+      } else if (key === 'power') {
+        const kw = val * sign;
+        rt.liveText[key] = kw.toFixed(1) + ' kW';
+        if (state.cfg.pwrMode === 'kw') {
+          rt.kw = clamp(kw, -rMax * 1.15, MAX_KW * 1.15);
+        }
+      } else if (key === 'soc') {
+        rt.soc = clamp(val, 0, 100);
+        rt.liveText[key] = rt.soc.toFixed(1) + '%';
+      } else if (key === 'temp') {
+        rt.temp = clamp(val, -30, 80);
+        rt.liveText[key] = rt.temp.toFixed(1) + ' °C';
+      }
+    },
+
+    async loop() {
+      if (this.polling) return;
+      this.polling = true;
+      let miss = 0;
+
+      while (this.connected && this.polling) {
+        const now = Date.now();
+        const p = state.pids;
+        const queue = [];
+
+        if (state.cfg.pwrMode === 'va') {
+          if (p.volt.enabled && p.volt.pid && (!state.cfg.vCache || rt.volt == null || now - rt.lastVoltMs >= 1500)) {
+            queue.push(['volt', p.volt]);
+          }
+          if (p.curr.enabled && p.curr.pid) queue.push(['curr', p.curr]);
+        } else if (p.power.enabled && p.power.pid) {
+          queue.push(['power', p.power]);
+        }
+        if (p.speed.enabled && p.speed.pid) queue.push(['speed', p.speed]);
+
+        queue.sort((a, b) => (a[1].hdr || '').localeCompare(b[1].hdr || ''));
+
+        let okAny = false;
+        for (const [k, def] of queue) {
+          if (!this.connected || !this.polling) break;
+          try {
+            if (await this.queryPid(k, def)) okAny = true;
+          } catch (e) {
+            rt.liveText[k] = 'ZAMAN AŞIMI';
+            rt.liveErr[k] = true;
+          }
+        }
+
+        const slowMs = (Number(state.cfg.slowSec) || 8) * 1000;
+        if (this.connected && this.polling && now - this.lastSlowMs >= slowMs) {
+          this.lastSlowMs = now;
+          for (const k of ['soc', 'temp']) {
+            if (!this.connected || !this.polling) break;
+            if (p[k].enabled && p[k].pid) {
+              try {
+                if (await this.queryPid(k, p[k])) okAny = true;
+              } catch (e) {
+                rt.liveText[k] = 'ZAMAN AŞIMI';
+                rt.liveErr[k] = true;
+              }
+            }
+          }
+          if (this.connected && this.polling) {
+            try {
+              const rv = await this.send('ATRV', 450);
+              const v12 = parseFloat(rv);
+              if (Number.isFinite(v12) && v12 > 5 && v12 < 20) rt.v12 = v12;
+            } catch (e) {}
+          }
+        }
+
+        if (okAny) {
+          miss = 0;
+          const t = performance.now();
+          this.pollTimes.push(t);
+          while (this.pollTimes.length && t - this.pollTimes[0] > 2000) this.pollTimes.shift();
+          rt.hz = this.pollTimes.length / 2;
+          rt.latMs = Math.round(this.latAvg);
+        } else {
+          miss++;
+          rt.hz = 0;
+          await sleep(Math.min(400, 80 + miss * 40));
+        }
+
+        await sleep(35);
+      }
+      this.polling = false;
+    },
+
+    disconnect() {
+      this.polling = false;
+      this.connected = false;
+      if (this.pending) {
+        clearTimeout(this.pending.timer);
+        this.pending = null;
+      }
+      try {
+        if (this.device && this.device.gatt && this.device.gatt.connected) {
+          this.device.gatt.disconnect();
+        }
+      } catch (e) {}
+      this.onDisc();
+    },
+
+    onDisc() {
+      this.connected = false;
+      this.polling = false;
+      this.lastHdr = null;
+      this.lastRx = null;
+      rt.hz = 0;
+      rt.latMs = 0;
+      if (rt.source === 'obd') {
+        rt.source = 'idle';
+        rt.speed = 0;
+        rt.kw = 0;
+      }
+      this.setBusy(false);
+      const bm = $('btn-conn-mini');
+      const badge = $('obd-badge');
+      const bc = $('btn-obd-conn');
+      const bd = $('btn-obd-disc');
+      const ecu = $('obd-ecu');
+      if (bm) { bm.textContent = 'BAĞLAN'; bm.classList.remove('connected'); bm.disabled = false; }
+      if (badge) { badge.className = 'badge'; badge.textContent = 'BAĞLI DEĞİL'; }
+      if (bc) bc.disabled = false;
+      if (bd) bd.disabled = true;
+      if (ecu) ecu.textContent = '---';
+    }
+  };
+
+  /* =========================================================
+     DEMO MODE (SHOWCASES SPEED, SOC & FULL TEMP BAR RANGE)
+     ========================================================= */
+  function setDemo(onFlag) {
+    if (onFlag && obd.connected) obd.disconnect();
+    rt.source = onFlag ? 'demo' : 'idle';
+    rt.demoT = 0;
+    const b = $('btn-demo');
+    if (b) b.classList.toggle('demo-on', onFlag);
+    if (onFlag) {
+      rt.soc = 88.7;
+      rt.temp = 7.0;
+      rt.v12 = 15.0;
+      switchView('hud');
+    } else {
+      rt.speed = 0;
+      rt.kw = 0;
+      rt.volt = null;
+      rt.curr = null;
+      rt.soc = null;
+      rt.temp = null;
+      rt.v12 = null;
+    }
+    render();
+  }
+
+  function stepDemo(dt) {
+    rt.demoT += dt;
+    const t = rt.demoT % 24;
+    let kw = 0, spd = 0;
+    if (t < 6) {
+      const u = t / 6;
+      kw = 14 + Math.sin(u * Math.PI) * 52;
+      spd = u * 88;
+    } else if (t < 13) {
+      kw = 13.5 + Math.sin(t * 1.4) * 3.5;
+      spd = 88 + Math.sin(t * 0.7) * 3;
+    } else if (t < 19) {
+      const u = (t - 13) / 6;
+      kw = -Math.sin(u * Math.PI) * (Number(state.cfg.regenMaxKw) || 17.8);
+      spd = 88 * (1 - u * 0.72);
+    } else {
+      const u = (t - 19) / 5;
+      kw = -1.2 * (1 - u);
+      spd = 25 * (1 - u);
+    }
+    rt.speed = clamp(spd, 0, 147);
+    rt.kw = kw;
+    rt.volt = 330.8 - kw * 0.24;
+    rt.curr = (kw * 1000) / rt.volt;
+    // Sweep temperature smoothly between 2 C and 44 C so user can see all color bands
+    const tr = state.trips.demo[state.activeTrip];
+    rt.soc = clamp(88.7 - ((tr.usedKwh - tr.regenKwh) / 43.8) * 100, 5, 100);
+    rt.temp = 23 + Math.sin(rt.demoT * 0.22 - 1.0) * 20;
+    rt.v12 = 15.0;
+  }
+
+  /* =========================================================
+     TICK & RENDER LOOP (10 Hz)
+     ========================================================= */
+  let lastTick = performance.now();
+
+  function tick(now) {
+    const dt = clamp((now - lastTick) / 1000, 0.005, 0.25);
+    lastTick = now;
+
+    if (rt.source === 'demo') stepDemo(dt);
+
+    if (rt.source === 'obd' || rt.source === 'demo') {
+      const bucket = state.trips[rt.source];
+      const dKm = (rt.speed * dt) / 3600;
+      const dKwh = (Math.abs(rt.kw) * dt) / 3600;
+      const moving = rt.speed > 0.8 || Math.abs(rt.kw) > 0.5;
+      for (const id of [1, 2]) {
+        const tr = bucket[id];
+        if (dKm > 0) tr.distKm += dKm;
+        if (rt.kw > 0.1) tr.usedKwh += dKwh;
+        else if (rt.kw < -0.1) tr.regenKwh += dKwh;
+        if (rt.speed > tr.maxSpd) tr.maxSpd = rt.speed;
+        if (rt.kw > tr.maxKw) tr.maxKw = rt.kw;
+        if (rt.kw < -0.1 && -rt.kw > tr.maxChg) tr.maxChg = -rt.kw;
+        if (moving) tr.durSec += dt;
+      }
+      if (now - rt.lastSaveMs > 4000) {
+        rt.lastSaveMs = now;
+        saveState();
+      }
+    }
+
+    if (rt.resetUntil && now > rt.resetUntil) {
+      rt.resetUntil = 0;
+      const b = $('btn-reset');
+      if (b) { b.textContent = 'Sıfırla'; b.classList.remove('confirm'); }
+    }
+    if (rt.stResetUntil && now > rt.stResetUntil) {
+      rt.stResetUntil = 0;
+      const b = $('btn-st-reset');
+      if (b) b.textContent = "Seçili Trip'i Sıfırla";
+    }
+
+    render();
+  }
+
+  function render() {
+    const trip = getTrip();
+    const avgSpd = trip.durSec > 2 ? Math.round((trip.distKm / trip.durSec) * 3600) : 0;
+
+    // Source status & READY
+    const dot = $('ui-dot');
+    const src = $('ui-src');
+    const hz = $('ui-hz');
+    const rdy = $('ui-ready');
+    if (dot && !dot.classList.contains('busy')) {
+      dot.className = 'source-dot' + (rt.source !== 'idle' ? ' ' + rt.source : '');
+    }
+    if (src && (!dot || !dot.classList.contains('busy'))) {
+      src.textContent = rt.source === 'obd' ? 'OBD2' : rt.source === 'demo' ? 'DEMO' : 'HAZIR';
+    }
+    if (hz) {
+      if (rt.source === 'obd') {
+        hz.classList.add('show');
+        hz.textContent = `${rt.hz.toFixed(1)} Hz`;
+      } else {
+        hz.classList.remove('show');
+      }
+    }
+    if (rdy) {
+      rdy.className = 'ready-lbl' + (rt.source !== 'idle' ? ' ' + rt.source : '');
+      rdy.textContent = rt.source === 'obd' ? 'READY' : rt.source === 'demo' ? 'DEMO' : 'BEKLİYOR';
+    }
+
+    // Center speed
+    const spEl = $('ui-speed');
+    if (spEl) spEl.textContent = String(Math.round(rt.speed));
+
+    // Left battery bar & text (1 decimal)
+    const socStr = rt.soc == null ? '--.-' : rt.soc.toFixed(1);
+    const rng = computeRange(rt.soc, trip);
+    const rngStr = rng == null ? '---' : String(rng);
+    const uiSoc = $('ui-soc');
+    const ptSoc = $('pt-soc');
+    const uiRng = $('ui-range');
+    const ptRng = $('pt-range');
+    if (uiSoc) uiSoc.innerHTML = `${socStr}<span>%</span>`;
+    if (ptSoc) ptSoc.innerHTML = `${socStr}<span>%</span>`;
+    if (uiRng) uiRng.innerHTML = `${rngStr}<span>km</span>`;
+    if (ptRng) ptRng.textContent = `${rngStr} km`;
+
+    const bf = $('bat-fill');
+    if (bf) {
+      const f = rt.soc == null ? 0 : clamp(rt.soc / 100, 0, 1);
+      bf.style.transform = `scaleY(${f.toFixed(4)})`;
+      bf.classList.toggle('low', rt.soc != null && rt.soc <= 20);
+    }
+
+    // Right battery temperature bar & text (1 decimal)
+    const tStr = rt.temp == null ? '--.-' : rt.temp.toFixed(1);
+    const z = tempZoneInfo(rt.temp);
+    const uiT = $('ui-temp');
+    const ptT = $('pt-temp');
+    const uiTz = $('ui-temp-zone');
+    const ptTz = $('pt-temp-zone');
+    if (uiT) uiT.innerHTML = `${tStr}<span>°C</span>`;
+    if (ptT) ptT.innerHTML = `${tStr}<span>°C</span>`;
+    if (uiTz) { uiTz.textContent = z.text; uiTz.className = 'zone-lbl' + (z.cls ? ' ' + z.cls : ''); }
+    if (ptTz) { ptTz.textContent = z.text; ptTz.className = 'pt-sub zone-lbl' + (z.cls ? ' ' + z.cls : ''); }
+
+    const tg = $('temp-grad');
+    const tn = $('temp-needle');
+    const tt = $('temp-track');
+    if (tg && tn) {
+      if (rt.temp == null) {
+        tg.style.clipPath = 'inset(100% 0 0 0)';
+        tn.classList.remove('show');
+      } else {
+        const tf = clamp((rt.temp - TEMP_MIN) / (TEMP_MAX - TEMP_MIN), 0, 1);
+        tg.style.clipPath = `inset(${((1 - tf) * 100).toFixed(2)}% 0 0 0)`;
+        const th = (tt && tt.clientHeight) ? tt.clientHeight : 200;
+        const ny = clamp((1 - tf) * th - 1.5, 0, Math.max(0, th - 3));
+        tn.style.transform = `translate3d(0, ${ny.toFixed(1)}px, 0)`;
+        tn.classList.add('show');
+      }
+    }
+
+    // Center trip readout
+    const net = trip.usedKwh - trip.regenKwh;
+    const consStr = trip.distKm >= 0.05 ? clamp((net / trip.distKm) * 100, -50, 99.9).toFixed(1) : '--.-';
+    const cEl = $('ui-cons');
+    const dEl = $('ui-dist');
+    const aEl = $('ui-avgspd');
+    if (cEl) cEl.textContent = consStr;
+    if (dEl) dEl.innerHTML = `${trip.distKm.toFixed(1)}<span>km</span>`;
+    if (aEl) aEl.innerHTML = `${avgSpd}<span>km/h</span>`;
+
+    // Bottom corner readouts
+    const vEl = $('ui-volt');
+    const v12El = $('ui-v12');
+    const cuEl = $('ui-curr');
+    const pEl = $('ui-pwr');
+    if (vEl) vEl.textContent = rt.volt == null ? '---.- V' : `${rt.volt.toFixed(1)} V`;
+    if (v12El) v12El.textContent = rt.v12 == null ? '--.- V' : `${rt.v12.toFixed(1)} V`;
+    if (cuEl) cuEl.textContent = rt.curr == null ? '--.- A' : `${rt.curr.toFixed(1)} A`;
+    if (pEl) {
+      const kw = rt.kw;
+      pEl.className = 'pwr-readout' + (kw < -0.2 ? ' regen' : kw >= 68 ? ' max' : kw >= 40 ? ' high' : '');
+      if (state.cfg.pwrUnit === 'hp') {
+        pEl.innerHTML = `${Math.round(kw * KW_TO_HP)}<span>HP</span>`;
+      } else {
+        pEl.innerHTML = `${kw.toFixed(1)}<span>kW</span>`;
+      }
+    }
+
+    // Sub-view: SÜRÜŞ
+    const vt = $('view-trip');
+    if (vt && vt.classList.contains('active')) {
+      const bb = $('st-bucket');
+      if (bb) bb.textContent = rt.source === 'demo' ? 'DEMO' : 'OBD';
+      $('st-dist').innerHTML = `${trip.distKm.toFixed(2)}<span>km</span>`;
+      $('st-cons').innerHTML = `${consStr}<span>kWh/100</span>`;
+      $('st-used').innerHTML = `${trip.usedKwh.toFixed(2)}<span>kWh</span>`;
+      $('st-regen').innerHTML = `+${trip.regenKwh.toFixed(2)}<span>kWh</span>`;
+      $('st-net').innerHTML = `${net.toFixed(2)}<span>kWh</span>`;
+      $('st-avgspd').innerHTML = `${avgSpd}<span>km/h</span>`;
+      $('st-maxspd').innerHTML = `${Math.round(trip.maxSpd)}<span>km/h</span>`;
+      $('st-maxkw').innerHTML = `${trip.maxKw.toFixed(1)}<span>kW</span>`;
+      $('st-maxchg').innerHTML = `${trip.maxChg.toFixed(1)}<span>kW</span>`;
+      $('st-dur').textContent = formatDur(trip.durSec);
+    }
+
+    // Sub-view: AYARLAR
+    const vc = $('view-cfg');
+    if (vc && vc.classList.contains('active')) {
+      $('obd-hz').innerHTML = `${rt.hz.toFixed(1)}<span>Hz</span>`;
+      $('obd-lat').innerHTML = `${rt.source === 'obd' ? rt.latMs : '--'}<span>ms</span>`;
+      for (const k of Object.keys(DEFAULT_PIDS)) {
+        const el = $('pl-' + k);
+        if (el) {
+          el.textContent = rt.liveText[k] || '--';
+          el.classList.toggle('err', Boolean(rt.liveErr[k]));
+        }
+      }
+    }
+  }
+
+  /* =========================================================
+     NAVIGATION & CONTROLS
+     ========================================================= */
+  function switchView(name) {
+    ['hud', 'trip', 'cfg'].forEach((v) => {
+      const el = $('view-' + v);
+      const nb = $('nav-' + v);
+      if (el) el.classList.toggle('active', v === name);
+      if (nb) nb.classList.toggle('active', v === name);
+    });
+    render();
+  }
+
+  function setTrip(num) {
+    state.activeTrip = num;
+    ['btn-t1', 'st-t1'].forEach((id) => { const e = $(id); if (e) e.classList.toggle('active', num === 1); });
+    ['btn-t2', 'st-t2'].forEach((id) => { const e = $(id); if (e) e.classList.toggle('active', num === 2); });
+    saveState();
+    render();
+  }
+
+  function resetTrip() {
+    state.trips[getBucketKey()][state.activeTrip] = emptyTrip();
+    saveState();
+    render();
+  }
+
+  function renderPidTable() {
+    const tb = $('pid-tbody');
+    if (!tb) return;
+    tb.innerHTML = '';
+    for (const k of Object.keys(DEFAULT_PIDS)) {
+      const p = state.pids[k];
+      const tr = document.createElement('tr');
+      tr.innerHTML =
+        `<td style="text-align:center;"><input type="checkbox" id="pe-en-${k}" ${p.enabled ? 'checked' : ''}></td>` +
+        `<td style="white-space:nowrap;font-weight:700;">${p.label}</td>` +
+        `<td><input type="text" id="pe-hd-${k}" value="${p.hdr || ''}" placeholder="6B4" style="width:48px;"></td>` +
+        `<td><input type="text" id="pe-rx-${k}" value="${p.rx || ''}" placeholder="694" style="width:48px;"></td>` +
+        `<td><input type="text" id="pe-id-${k}" value="${p.pid || ''}" placeholder="22xxxx" style="width:68px;"></td>` +
+        `<td><input type="text" id="pe-fm-${k}" value="${p.formula || ''}" placeholder="U16(A,B)/10" style="min-width:118px;"></td>` +
+        `<td class="pid-live" id="pl-${k}">--</td>`;
+      tb.appendChild(tr);
+    }
+  }
+
+  function syncSettings() {
+    $('cfg-cap').value = state.cfg.capKwh;
+    $('cfg-base').value = state.cfg.baseCons;
+    $('cfg-blend').value = state.cfg.blendKm;
+    $('cfg-regen-max').value = state.cfg.regenMaxKw;
+    $('pm-va').classList.toggle('active', state.cfg.pwrMode === 'va');
+    $('pm-kw').classList.toggle('active', state.cfg.pwrMode === 'kw');
+    $('pu-kw').classList.toggle('active', state.cfg.pwrUnit === 'kw');
+    $('pu-hp').classList.toggle('active', state.cfg.pwrUnit === 'hp');
+    const cp = (state.pids.curr.pid || '').toUpperCase();
+    $('cp-552').classList.toggle('active', cp === '22D552');
+    $('cp-570').classList.toggle('active', cp === '22D570');
+    $('chk-vcache').checked = Boolean(state.cfg.vCache);
+    $('chk-inv').checked = Boolean(state.cfg.invertCurr);
+    $('sel-slow').value = String(state.cfg.slowSec);
+    $('sel-proto').value = String(state.cfg.canProto);
+  }
+
+  let wakeLock = null;
+  async function toggleWake() {
+    if (!('wakeLock' in navigator)) return;
+    if (wakeLock) {
+      try { await wakeLock.release(); } catch (e) {}
+      wakeLock = null;
+      $('btn-wake')?.classList.remove('on');
+    } else {
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        $('btn-wake')?.classList.add('on');
+        wakeLock.addEventListener('release', () => {
+          wakeLock = null;
+          $('btn-wake')?.classList.remove('on');
+        });
+      } catch (e) {}
+    }
+  }
+
+  function toggleFull() {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
+    } else {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+    }
+  }
+
+  on('nav-hud', 'click', () => switchView('hud'));
+  on('nav-trip', 'click', () => switchView('trip'));
+  on('nav-cfg', 'click', () => switchView('cfg'));
+  on('btn-demo', 'click', () => setDemo(rt.source !== 'demo'));
+  on('btn-conn-mini', 'click', () => obd.connected ? obd.disconnect() : obd.connect());
+  on('btn-obd-conn', 'click', () => obd.connect());
+  on('btn-obd-disc', 'click', () => obd.disconnect());
+  on('btn-wake', 'click', toggleWake);
+  on('btn-full', 'click', toggleFull);
+  on('btn-err-close', 'click', () => $('err-banner')?.classList.remove('show'));
+
+  on('btn-hide', 'click', () => {
+    $('bottom-nav')?.classList.add('hidden');
+    $('nav-reveal')?.classList.add('active');
+    requestAnimationFrame(render);
+  });
+  on('nav-reveal', 'click', () => {
+    $('bottom-nav')?.classList.remove('hidden');
+    $('nav-reveal')?.classList.remove('active');
+    requestAnimationFrame(render);
+  });
+
+  on('btn-t1', 'click', () => setTrip(1));
+  on('btn-t2', 'click', () => setTrip(2));
+  on('st-t1', 'click', () => setTrip(1));
+  on('st-t2', 'click', () => setTrip(2));
+
+  on('btn-reset', 'click', () => {
+    const now = performance.now();
+    const b = $('btn-reset');
+    if (rt.resetUntil && now <= rt.resetUntil) {
+      rt.resetUntil = 0;
+      if (b) { b.textContent = 'Sıfırla'; b.classList.remove('confirm'); }
+      resetTrip();
+    } else {
+      rt.resetUntil = now + 3000;
+      if (b) { b.textContent = 'Onayla?'; b.classList.add('confirm'); }
+    }
+  });
+
+  on('btn-st-reset', 'click', () => {
+    const now = performance.now();
+    const b = $('btn-st-reset');
+    if (rt.stResetUntil && now <= rt.stResetUntil) {
+      rt.stResetUntil = 0;
+      if (b) b.textContent = "Seçili Trip'i Sıfırla";
+      resetTrip();
+    } else {
+      rt.stResetUntil = now + 3000;
+      if (b) b.textContent = 'Emin misin? Tekrar Bas';
+    }
+  });
+
+  on('ui-pwr', 'click', () => {
+    state.cfg.pwrUnit = state.cfg.pwrUnit === 'kw' ? 'hp' : 'kw';
+    syncSettings();
+    saveState();
+    render();
+  });
+
+  on('pm-va', 'click', () => { state.cfg.pwrMode = 'va'; syncSettings(); saveState(); });
+  on('pm-kw', 'click', () => { state.cfg.pwrMode = 'kw'; syncSettings(); saveState(); });
+  on('pu-kw', 'click', () => { state.cfg.pwrUnit = 'kw'; syncSettings(); saveState(); render(); });
+  on('pu-hp', 'click', () => { state.cfg.pwrUnit = 'hp'; syncSettings(); saveState(); render(); });
+
+  on('cp-552', 'click', () => {
+    Object.assign(state.pids.curr, { hdr: '6A2', rx: '682', pid: '22D552', formula: 'S16(A,B)/10', enabled: true });
+    renderPidTable();
+    syncSettings();
+    saveState();
+    logTerm('t-sys', 'Akım PID → 22D552 (S16(A,B)/10)');
+  });
+
+  on('cp-570', 'click', () => {
+    Object.assign(state.pids.curr, { hdr: '6A2', rx: '682', pid: '22D570', formula: 'S16(A,B)/32', enabled: true });
+    renderPidTable();
+    syncSettings();
+    saveState();
+    logTerm('t-sys', 'Akım PID → 22D570 (S16(A,B)/32)');
+  });
+
+  on('chk-vcache', 'change', () => { state.cfg.vCache = $('chk-vcache').checked; saveState(); });
+  on('chk-inv', 'change', () => { state.cfg.invertCurr = $('chk-inv').checked; saveState(); });
+  on('sel-slow', 'change', () => { state.cfg.slowSec = parseInt($('sel-slow').value, 10) || 8; saveState(); });
+  on('sel-proto', 'change', () => { state.cfg.canProto = $('sel-proto').value; saveState(); });
+
+  on('cfg-cap', 'change', () => { state.cfg.capKwh = parseFloat($('cfg-cap').value) || 43.8; saveState(); });
+  on('cfg-base', 'change', () => { state.cfg.baseCons = parseFloat($('cfg-base').value) || 16.5; saveState(); });
+  on('cfg-blend', 'change', () => { state.cfg.blendKm = parseFloat($('cfg-blend').value) || 3.0; saveState(); });
+  on('cfg-regen-max', 'change', () => { state.cfg.regenMaxKw = clamp(parseFloat($('cfg-regen-max').value) || 17.8, 5, 80); saveState(); });
+
+  on('btn-pid-save', 'click', () => {
+    for (const k of Object.keys(DEFAULT_PIDS)) {
+      state.pids[k].enabled = Boolean($('pe-en-' + k)?.checked);
+      state.pids[k].hdr = ($('pe-hd-' + k)?.value || '').trim().toUpperCase();
+      state.pids[k].rx = ($('pe-rx-' + k)?.value || '').trim().toUpperCase();
+      state.pids[k].pid = ($('pe-id-' + k)?.value || '').trim().toUpperCase();
+      state.pids[k].formula = ($('pe-fm-' + k)?.value || '').trim();
+    }
+    obd.lastHdr = null;
+    obd.lastRx = null;
+    syncSettings();
+    saveState();
+    logTerm('t-sys', 'PID ayarları kaydedildi.');
+  });
+
+  on('btn-pid-reset', 'click', () => {
+    state.pids = JSON.parse(JSON.stringify(DEFAULT_PIDS));
+    obd.lastHdr = null;
+    obd.lastRx = null;
+    renderPidTable();
+    syncSettings();
+    saveState();
+    logTerm('t-sys', 'PID adresleri varsayılana döndürüldü.');
+  });
+
+  async function sendTerm() {
+    const inp = $('term-in');
+    const raw = (inp?.value || '').trim();
+    if (!raw) return;
+    if (isBlocked(raw)) { logTerm('t-err', `ENGELLENDİ: ${raw}`); return; }
+    if (!obd.connected) { logTerm('t-err', 'Önce OBD2 adaptörüne bağlanın.'); return; }
+    const was = obd.polling;
+    obd.polling = false;
+    await sleep(90);
+    try {
+      const r = await obd.send(raw, 900, true);
+      logTerm('t-rx', r || '(boş)');
+    } catch (e) {
+      logTerm('t-err', e.message || String(e));
+    }
+    if (inp) inp.value = '';
+    if (was && obd.connected) obd.loop();
+  }
+
+  on('btn-term-send', 'click', sendTerm);
+  on('term-in', 'keydown', (e) => { if (e.key === 'Enter') sendTerm(); });
+  on('btn-term-clr', 'click', () => { const l = $('term-log'); if (l) l.innerHTML = ''; });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && $('btn-wake')?.classList.contains('on') && !wakeLock) {
+      navigator.wakeLock?.request('screen').then((wl) => { wakeLock = wl; }).catch(() => {});
+    }
+  });
+
+  window.addEventListener('resize', render);
+  window.addEventListener('orientationchange', () => setTimeout(render, 140));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', render);
+
+  if (!navigator.bluetooth) {
+    const w = $('ble-warn');
+    if (w) w.style.display = 'block';
+  }
+  setTrip(state.activeTrip);
+  renderPidTable();
+  syncSettings();
+  render();
+  logTerm('t-sys', 'Frontera EV HUD hazır (6B4/694 · 6A2/682).');
+
+  setInterval(() => tick(performance.now()), 100);
+})();
+</script>
+</body>
+</html>
